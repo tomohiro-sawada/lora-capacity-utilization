@@ -1,0 +1,10 @@
+{
+  "final_step": 1557,
+  "tokens_seen": 999761,
+  "params_trainable": 123863040,
+  "tokens_gsm8k": 6672,
+  "tokens_wmt_cs_en": 3642,
+  "tokens_ref_wiki": 10220,
+  "tokens_ref_starcoder": 10220,
+  "tokens_aya_hausa": 0
+}

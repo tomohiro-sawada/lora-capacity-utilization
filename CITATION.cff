@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the accompanying paper."
+title: "Maximizing Capacity Utilization of LoRA Adapters for Mitigating the Learning-Forgetting Trade-off"
+type: software
+authors:
+  - given-names: Tomohiro
+    family-names: Sawada
+  - given-names: Kartik
+    family-names: Goyal
+repository-code: https://github.com/tomohiro-sawada/lora-capacity-utilization
+preferred-citation:
+  type: generic
+  title: "Maximizing Capacity Utilization of LoRA Adapters for Mitigating the Learning-Forgetting Trade-off"
+  authors:
+    - given-names: Tomohiro
+      family-names: Sawada
+    - given-names: Kartik
+      family-names: Goyal
+  year: 2026
+  identifiers:
+    - type: other
+      value: "arXiv:2611.17191"
+  url: https://arxiv.org/abs/2611.17191v1

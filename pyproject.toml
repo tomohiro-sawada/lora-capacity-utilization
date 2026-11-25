@@ -1,0 +1,78 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/data", "src/model", "src/training"]
+exclude = ["**/*.md"]
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+    ".gitignore",
+    ".pre-commit-config.yaml",
+    ".python-version",
+    "AGENTS.md",
+    "CITATION.cff",
+    "LICENSE",
+    "README.md",
+    "config",
+    "conftest.py",
+    "dev-tools",
+    "experiments/training/REPRODUCTION.md",
+    "pyproject.toml",
+    "scripts",
+    "src",
+    "tests",
+    "uv.lock",
+]
+
+[project]
+name = "lora-capacity-utilization"
+version = "0.1.0"
+description = "Standard LoRA training with a logarithmic Rényi-2 penalty"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.13"
+dependencies = [
+    "datasets>=4.5.0",
+    "huggingface_hub>=0.35.0",
+    "numpy>=1.26.0",
+    "peft>=0.18.1",
+    "safetensors>=0.4.0",
+    "torch>=2.9.1",
+    "transformers>=5.5.0",
+]
+
+[project.optional-dependencies]
+wandb = ["wandb>=0.24.1"]
+
+[project.urls]
+Repository = "https://github.com/tomohiro-sawada/lora-capacity-utilization"
+Paper = "https://arxiv.org/abs/2611.17191"
+
+[dependency-groups]
+dev = [
+    "coverage>=7.13.2",
+    "pre-commit>=4.0.1",
+    "pytest>=9.0.2",
+    "pytest-cov>=7.0.0",
+    "pytest-timeout>=2.4.0",
+    "ruff>=0.14.13",
+]
+
+[tool.pytest.ini_options]
+# Session banner (UTC via `date -u`, git HEAD + tracked dirty): tests/conftest.py::pytest_report_header
+pythonpath = ["src", "dev-tools"]
+testpaths = ["tests"]
+# Default run skips pytest-cov: tracing all of `src` + HTML reports dominates
+# wall time for small subsets. For coverage: append
+#   --cov=src --cov-report=term-missing [--cov-report=html]
+addopts = "-v -s"
+markers = [
+    "integration_slow: heavier end-to-end tests; keep in CI/full runs, optionally skip for fast local loops",
+    "cuda: requires CUDA; skip with -m \"not cuda\" on CPU-only hosts or to avoid GPU-only failures",
+
+    "transformers: uses Hugging Face transformers at runtime; skip with -m \"not transformers\" for a lighter slice",
+    "dev_slow: expensive on slow I/O; skip with -m \"not dev_slow\" for a tighter inner loop",
+]
