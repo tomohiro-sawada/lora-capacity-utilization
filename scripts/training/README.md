@@ -102,6 +102,24 @@ reconstruction of a pinned run.
   normalization weights. The paper recipes use `mlp_w_down_only`.
 - **Repeatability.** A resumed run replays the data stream from the checkpoint.
   Bitwise agreement with an uninterrupted run is checked on CPU fixtures only.
+- **Stopping.** A run needs `max_tokens_to_train`, `max_optimizer_steps`,
+  `max_epochs` on a finite stream, or `--train-one-epoch`; a new run with none
+  of these is rejected. Training fails after 100 consecutive batches with a
+  non-finite loss. A non-finite penalty or gradient is not detected before
+  the optimizer step.
+- **Unused settings.** `control_eval_every_optimizer_steps` and
+  `epoch_boundary_behavior` are validated but have no effect. The control
+  evaluation follows `eval_every_optimizer_steps`, and `max_epochs` always
+  stops at the epoch boundary.
+- **Evaluation splits.** Preflight opens the training split only. An
+  unsupported validation, control or probe split name fails at the first
+  evaluation.
+- **Epoch scan.** With `max_tokens_to_train` at 0 the entrypoint counts one
+  epoch of supervised targets before training, even when a step or epoch limit
+  ends the run earlier.
+- **Preemption exit status.** A run stopped by SIGTERM or SIGUSR1 writes a
+  checkpoint, records `preempted` in `meta/run.json` and exits with status 0.
+  Read the recorded status, not the exit code, before extracting metrics.
 
 ## Extract metrics
 

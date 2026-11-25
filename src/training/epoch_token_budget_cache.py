@@ -1,7 +1,8 @@
 """Cache for 1-epoch token budget under cache/training/epoch_token_budget/.
 
-One JSON file per key (SHA256 of config + tokenizer + template version). Atomic
-writes so concurrent SLURM jobs do not corrupt the cache.
+One JSON file per key (SHA256 of config + tokenizer + template version, plus the
+content of local training files). Each writer uses its own temporary file and an
+atomic replace, so concurrent jobs computing the same key do not interfere.
 """
 
 from __future__ import annotations
@@ -9,13 +10,16 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from data.dataset_id_validation import iter_dataset_ids
 from data.dataset_loader import (
     _document_source_for_dataset_id,
     is_infinite_epoch_budget_train_stream,
 )
+from data.local_dataset_id_paths import resolve_local_dataset_path_for_dataset_id
 from data.text_segments import ASSISTANT_MASK_POLICY_VERSION
 from training.epoch_token_budget import compute_epoch_token_budget_from_dataloader
 from training.run_config import RunConfig
@@ -27,6 +31,27 @@ if TYPE_CHECKING:
 
 _CACHE_SUBDIR = "cache/training/epoch_token_budget"
 _KEY_PREFIX_LEN = 16
+
+
+def _local_train_file_hashes(dataset_id: str) -> list[str | None]:
+    """SHA-256 of each local training file named by the id, in leaf order.
+
+    The id names a path, not its bytes; a regenerated file must miss the cache.
+    """
+    hashes: list[str | None] = []
+    for leaf in iter_dataset_ids(dataset_id):
+        path = resolve_local_dataset_path_for_dataset_id(leaf)
+        if path is None:
+            continue
+        if not path.is_file():
+            hashes.append(None)
+            continue
+        digest = hashlib.sha256()
+        with path.open("rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                digest.update(chunk)
+        hashes.append(digest.hexdigest())
+    return hashes
 
 
 def _build_cache_key_dict(
@@ -41,7 +66,10 @@ def _build_cache_key_dict(
         default_mix_interleave_seed=config.random_seed,
     )
     tokenizer_name = getattr(tokenizer, "name_or_path", None) or config.base_model_id
+    local_hashes = _local_train_file_hashes(config.fine_tuning_dataset_id)
     return {
+        # Present only for local files, so keys of Hub-only streams are unchanged.
+        **({"local_train_file_sha256": local_hashes} if local_hashes else {}),
         "fine_tuning_dataset_id": config.fine_tuning_dataset_id,
         "dataset_split_name_train": config.dataset_split_name_train,
         "context_length_tokens": config.context_length_tokens,
@@ -105,10 +133,16 @@ def save_cached_budget(project_root: Path, key: str, budget: int) -> None:
     dir_path.mkdir(parents=True, exist_ok=True)
     path = _cache_file_path(project_root, key)
     data = {"epoch_tokens_budget": budget, "key": key}
-    tmp_path = path.with_suffix(path.suffix + ".tmp")
-    with open(tmp_path, "w") as f:
-        json.dump(data, f, indent=2)
-    os.replace(tmp_path, path)
+    # A temporary name of its own: two jobs that finish the same scan together
+    # must not write, or replace away, each other's file.
+    fd, tmp_name = tempfile.mkstemp(dir=dir_path, prefix=f"{key}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=2)
+        os.replace(tmp_name, path)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
 
 
 def get_or_compute_epoch_token_budget(

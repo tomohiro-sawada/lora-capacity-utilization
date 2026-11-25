@@ -63,6 +63,9 @@ if TYPE_CHECKING:
 
 from training.run_config import RunConfig
 
+# Consecutive training batches with a non-finite loss before the run fails.
+MAX_CONSECUTIVE_NONFINITE_BATCHES = 100
+
 
 def _collate_blocks(batches: list[dict[str, Any]]) -> dict[str, torch.Tensor]:
     """Stack block dicts into batch tensors (long dtype for ids and labels)."""
@@ -569,6 +572,7 @@ class CausalLmTrainer:
 
         train_iter = iter(self._train_dataloader)
         last_batch_for_dump: dict[str, torch.Tensor] | None = None
+        consecutive_nonfinite_batches = 0
 
         if (
             resume_state is not None
@@ -580,9 +584,11 @@ class CausalLmTrainer:
                 try:
                     skip_batch = next(train_iter)
                 except StopIteration:
-                    completed_epochs += 1
+                    # The restored epoch count already includes this boundary.
+                    self._blocks_consumed_total = 0
                     train_iter = iter(self._train_dataloader)
                     continue
+                self._blocks_consumed_total += int(skip_batch["input_ids"].shape[0])
                 skip_batch = {
                     k: (v.to(self._device) if isinstance(v, torch.Tensor) else v)
                     for k, v in skip_batch.items()
@@ -953,7 +959,17 @@ class CausalLmTrainer:
                         payload=nf_payload,
                     )
                     self._debug_dumper.record_dump_written(step=step)
+                # A skipped batch advances neither the step nor the token count.
+                # Once the weights are non-finite every later batch is skipped,
+                # so without a bound the loop would never reach a stop criterion.
+                consecutive_nonfinite_batches += 1
+                if consecutive_nonfinite_batches >= MAX_CONSECUTIVE_NONFINITE_BATCHES:
+                    raise RuntimeError(
+                        f"Training stopped at step {step}: the loss was non-finite "
+                        f"for {consecutive_nonfinite_batches} consecutive batches."
+                    )
                 continue
+            consecutive_nonfinite_batches = 0
 
             objective_terms = build_objective_terms(
                 config,

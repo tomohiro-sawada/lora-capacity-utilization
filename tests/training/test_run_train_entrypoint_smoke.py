@@ -7,6 +7,7 @@ import json
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -923,6 +924,123 @@ def test_one_epoch_flag_cannot_introduce_or_reinterpret_a_budget(
     assert {
         p: p.read_bytes() for p in paths.run_dir.rglob("*") if p.is_file()
     } == before
+
+
+class _ReachedFreshRun(Exception):
+    pass
+
+
+def _retained_one_epoch_attempt(tmp_path, monkeypatch):
+    """A run directory left by an attempt that asked for a one-epoch budget."""
+    payload = _minimal_ff_config_dict(tmp_path)
+    payload.update(max_tokens_to_train=0, max_optimizer_steps=1)
+    paths = run_train.RunPaths(tmp_path / "output", "retained", "original")
+    paths.mkdirs()
+    (paths.config_dir / "input.json").write_text(json.dumps(payload))
+    (paths.config_dir / "resolved.json").write_text(
+        json.dumps(RunConfig.from_dict(payload).to_dict())
+    )
+    (paths.meta_dir / "run.json").write_text('{"status":"failed"}')
+    incoming = tmp_path / "incoming.json"
+    incoming.write_text(json.dumps(payload))
+    monkeypatch.setattr(
+        run_train, "resolve_run_dir_from_index", lambda *args, **kwargs: paths.run_dir
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_train.py",
+            "--config",
+            str(incoming),
+            "--output_dir",
+            str(paths.output_root),
+            "--resume-mode",
+            "auto",
+            "--train-one-epoch",
+            "--no-wandb",
+        ],
+    )
+    return paths
+
+
+def test_automatic_resume_with_one_epoch_flag_starts_fresh_without_a_checkpoint(
+    tmp_path, monkeypatch
+):
+    """An attempt that died during setup must not block the same command."""
+    paths = _retained_one_epoch_attempt(tmp_path, monkeypatch)
+
+    def no_checkpoint(*args, **kwargs):
+        raise run_train.NoLocalResumeCheckpoint(f"no checkpoint in {paths.run_dir}")
+
+    def reached_fresh_run():
+        raise _ReachedFreshRun
+
+    monkeypatch.setattr(run_train, "load_resume_bundle_for_run_dir", no_checkpoint)
+    monkeypatch.setattr(run_train, "generate_run_uid", reached_fresh_run)
+
+    with pytest.raises(_ReachedFreshRun):
+        run_train.main()
+
+
+def test_automatic_resume_with_one_epoch_flag_still_rejects_a_real_checkpoint(
+    tmp_path, monkeypatch
+):
+    paths = _retained_one_epoch_attempt(tmp_path, monkeypatch)
+    before = {p: p.read_bytes() for p in paths.run_dir.rglob("*") if p.is_file()}
+    monkeypatch.setattr(
+        run_train,
+        "load_resume_bundle_for_run_dir",
+        lambda *args, **kwargs: SimpleNamespace(step=1),
+    )
+    monkeypatch.setattr(
+        run_train, "reject_later_checkpoints", lambda *args, **kwargs: None
+    )
+
+    with pytest.raises(SystemExit, match="Cannot derive a new one-epoch budget"):
+        run_train.main()
+    assert {
+        p: p.read_bytes() for p in paths.run_dir.rglob("*") if p.is_file()
+    } == before
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"max_tokens_to_train": 0},
+        {
+            "max_tokens_to_train": 0,
+            "max_epochs": 1,
+            "epoch_boundary_behavior": "count_and_stop",
+            "fine_tuning_dataset_id": "mix:openai/gsm8k|wmt/wmt19:cs-en",
+        },
+    ],
+    ids=["no_budget", "epoch_limit_on_an_endless_mixture"],
+)
+def test_config_without_a_reachable_stop_is_rejected_before_writes(
+    tmp_path, monkeypatch, settings
+):
+    """Without a budget the trainer recycles its data and never returns."""
+    payload = {**_minimal_ff_config_dict(tmp_path), **settings}
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps(payload))
+    output = tmp_path / "output"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_train.py",
+            "--config",
+            str(config_path),
+            "--output_dir",
+            str(output),
+            "--no-wandb",
+        ],
+    )
+
+    with pytest.raises(SystemExit, match="no reachable stopping criterion"):
+        run_train.main()
+    assert not output.exists()
 
 
 @pytest.mark.parametrize("cached_files_exist", [False, True])

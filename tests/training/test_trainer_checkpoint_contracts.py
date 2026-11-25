@@ -7,6 +7,7 @@ and where the data cursor points.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import signal
 from pathlib import Path
@@ -412,6 +413,61 @@ def test_resume_in_a_later_epoch_matches_the_uninterrupted_run(
     assert sorted(observed) == [6, 7, 8, 9, 10]
     for step, loss in observed.items():
         assert loss == pytest.approx(expected[step], rel=1e-6), step
+
+
+def test_resume_without_a_stream_cursor_keeps_epoch_and_cursor_bookkeeping(
+    tiny_neox_model, fake_tokenizer_for_neox, tmp_path
+):
+    """A restart state with no cursor replays the stream; its counters must not drift."""
+    config = _config(
+        max_optimizer_steps=10, max_epochs=6, epoch_boundary_behavior="count_and_stop"
+    )
+    reference, reference_paths = _trainer(
+        tmp_path, tiny_neox_model, fake_tokenizer_for_neox, config, uid="reference"
+    )
+    reference.train()
+    expected = _step_losses(reference_paths)
+
+    def bookkeeping(paths: RunPaths) -> dict[int, tuple[int, int]]:
+        return {
+            step: (
+                _restart_state(paths, step).completed_epochs,
+                skip_blocks_from_state_dict(
+                    _restart_state(paths, step).data_cursor_state
+                ),
+            )
+            for step in range(6, 11)
+        }
+
+    # Eight blocks make four steps per epoch: step 5 is the first of epoch two.
+    assert bookkeeping(reference_paths) == {
+        6: (1, 4),
+        7: (1, 6),
+        8: (1, 8),
+        9: (2, 2),
+        10: (2, 4),
+    }
+    state = dataclasses.replace(
+        _restart_state(reference_paths, 5), data_cursor_state=None
+    )
+    resumed_model = GPTNeoXForCausalLM.from_pretrained(
+        reference_paths.step_checkpoint_dir(5)
+    ).to(torch.device("cpu"))
+    resumed, resumed_paths = _trainer(
+        tmp_path,
+        tiny_neox_model,
+        fake_tokenizer_for_neox,
+        config,
+        uid="resumed",
+        model=resumed_model,
+    )
+    resumed.train(resume_state=state)
+
+    observed = _step_losses(resumed_paths)
+    assert sorted(observed) == [6, 7, 8, 9, 10]
+    for step, loss in observed.items():
+        assert loss == pytest.approx(expected[step], rel=1e-6), step
+    assert bookkeeping(resumed_paths) == bookkeeping(reference_paths)
 
 
 def test_dataset_pins_reach_the_control_and_probe_loaders(

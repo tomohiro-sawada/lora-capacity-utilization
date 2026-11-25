@@ -122,6 +122,12 @@ def _load_config_from_json(path: Path) -> RunConfig:
         raise SystemExit(f"{path}: {exc}") from exc
 
 
+_ONE_EPOCH_RESUME_MESSAGE = (
+    "Cannot derive a new one-epoch budget during resume; use the "
+    "saved resolved config without --train-one-epoch or start a new run."
+)
+
+
 def _sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as f:
@@ -569,6 +575,7 @@ def _main(hub_inputs: list[dict]) -> None:
         run_dir_resume = resolve_run_dir_from_index(output_root, pretty_name)
 
     resume_uid: str | None = None
+    one_epoch_budget_missing = False
     if run_dir_resume is not None:
         resume_uid = requested_uid or run_dir_resume.name
         if Path(resume_uid).name != resume_uid or resume_uid in {"", ".", ".."}:
@@ -611,10 +618,16 @@ def _main(hub_inputs: list[dict]) -> None:
                     # of the remaining stream after the resume cursor is applied.
                     config.max_tokens_to_train = saved_budget
             if config.max_tokens_to_train == 0:
-                raise SystemExit(
-                    "Cannot derive a new one-epoch budget during resume; use the "
-                    "saved resolved config without --train-one-epoch or start a new run."
-                )
+                # Automatic selection starts a fresh run when the directory holds
+                # no checkpoint, for example after an attempt that died during
+                # setup. Reject below only if a checkpoint is actually resumed.
+                one_epoch_budget_missing = True
+                if (
+                    resume_mode == "required"
+                    or requested_uid is not None
+                    or explicit_ckpt is not None
+                ):
+                    raise SystemExit(_ONE_EPOCH_RESUME_MESSAGE)
         ok, reasons = configs_compatible_for_resume(disk_cfg, config.to_dict())
         if not ok:
             msg = "Cannot resume: config incompatible with checkpoint:\n" + "\n".join(
@@ -642,12 +655,30 @@ def _main(hub_inputs: list[dict]) -> None:
         except (OSError, TypeError, ValueError) as exc:
             raise SystemExit(f"Resume failed: {exc}") from exc
         else:
+            if one_epoch_budget_missing:
+                raise SystemExit(_ONE_EPOCH_RESUME_MESSAGE)
             is_resume = True
 
     if not is_resume:
         if resume_mode == "required":
             raise SystemExit(
                 "resume-mode=required but no resumable checkpoint was found."
+            )
+        # A new run needs a reachable stop: a token or step budget, or an epoch
+        # limit on a stream that ends. A resume keeps the retained settings.
+        if (
+            config.max_tokens_to_train == 0
+            and config.max_optimizer_steps is None
+            and not args.train_one_epoch
+            and (
+                config.max_epochs is None
+                or is_infinite_epoch_budget_train_stream(config)
+            )
+        ):
+            raise SystemExit(
+                "This config has no reachable stopping criterion. Set "
+                "max_tokens_to_train or max_optimizer_steps, set max_epochs on a "
+                "finite train stream, or pass --train-one-epoch."
             )
         run_uid = args.run_uid or generate_run_uid()
     else:

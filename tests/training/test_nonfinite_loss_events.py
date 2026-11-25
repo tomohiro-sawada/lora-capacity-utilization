@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
 from pathlib import Path
@@ -286,3 +287,37 @@ def test_training_missing_loss_still_raises_without_nonfinite_event(
     assert not any(
         row.get("event") == "nonfinite_loss_skipped" for row in _records(writer)
     )
+
+
+def test_training_fails_after_a_bounded_run_of_nonfinite_batches(
+    tmp_path: Path,
+) -> None:
+    """Skipped batches advance no stop criterion, so an endless run of them must fail."""
+    trainer, model, writer = _make_trainer(
+        tmp_path, itertools.repeat(float("nan")), [_block([-100, 2, 3, 4])]
+    )
+
+    with pytest.raises(RuntimeError, match="non-finite for 100 consecutive batches"):
+        trainer.train()
+
+    events = [
+        row for row in _records(writer) if row.get("event") == "nonfinite_loss_skipped"
+    ]
+    assert len(events) == 100
+    assert model.forward_calls == 100
+    assert model.weight.item() == 1.0
+
+
+def test_a_finite_batch_resets_the_nonfinite_run(tmp_path: Path) -> None:
+    """Ninety-nine skips, one finite batch, ninety-nine more skips: no failure."""
+    nan = float("nan")
+    losses = [*[nan] * 99, 2.0, *[nan] * 99, 4.0]
+    # One epoch of 200 blocks: an epoch boundary would flush a partial window.
+    blocks = [_block([-100, 2, 3, 4])] * 200
+    trainer, model, writer = _make_trainer(tmp_path, losses, blocks)
+
+    trainer.train()
+
+    steps = [row for row in _records(writer) if "train_loss_raw" in row]
+    assert [row["step"] for row in steps] == [1]
+    assert model.forward_calls == 200

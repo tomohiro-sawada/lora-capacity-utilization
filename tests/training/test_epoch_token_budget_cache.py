@@ -180,6 +180,50 @@ def test_load_cached_budget_and_save_cached_budget_roundtrip(tmp_path: Path):
     assert load_cached_budget(tmp_path, "nonexistent") is None
 
 
+def test_build_cache_key_follows_the_content_of_a_local_training_file(
+    fake_tokenizer_for_neox, tmp_path: Path
+):
+    """A regenerated file misses the cache; unchanged bytes still hit it."""
+
+    def key_for(path: Path) -> str:
+        config = _minimal_config()
+        config.fine_tuning_dataset_id = f"local_jsonl:{path}"
+        config.validate()
+        with patch(
+            "training.epoch_token_budget_cache._document_source_for_dataset_id"
+        ) as mock_source:
+            mock_source.return_value.template_version = "v1"
+            return build_cache_key(config, fake_tokenizer_for_neox, None)
+
+    train = tmp_path / "train.jsonl"
+    train.write_text('{"text": "ab"}\n')
+    one_row = key_for(train)
+    train.write_text('{"text": "ab"}\n{"text": "cd"}\n')
+    two_rows = key_for(train)
+
+    assert one_row != two_rows
+    assert key_for(train) == two_rows
+
+
+def test_save_cached_budget_leaves_another_writers_temporary_file_alone(
+    tmp_path: Path,
+):
+    """Two jobs finishing the same scan must not share one temporary name."""
+    cache_dir = tmp_path / "cache" / "training" / "epoch_token_budget"
+    cache_dir.mkdir(parents=True)
+    in_flight = cache_dir / "abc123.json.tmp"
+    in_flight.write_text("partial")
+
+    save_cached_budget(tmp_path, "abc123", 42)
+
+    assert in_flight.read_text() == "partial"
+    assert load_cached_budget(tmp_path, "abc123") == 42
+    assert sorted(p.name for p in cache_dir.iterdir()) == [
+        "abc123.json",
+        "abc123.json.tmp",
+    ]
+
+
 def test_get_or_compute_skips_dry_run_for_infinite_mix_prefix(
     fake_tokenizer_for_neox, tmp_path: Path
 ) -> None:
