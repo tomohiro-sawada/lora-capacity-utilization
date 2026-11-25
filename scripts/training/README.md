@@ -77,7 +77,11 @@ uv run scripts/training/resume_run.py \
 ~~~
 
 Supply the original compatible config and any original overrides. For a
-custom root, pass `--output-dir` to these helpers. Missing or damaged local
+custom root, pass `--output-dir` to these helpers. The resume helper starts
+`run_train.py` from the repository root, so a relative `--config` and the
+relative paths inside the config resolve there; for a run launched from
+another directory, call `run_train.py` from that directory with
+`--resume-mode required --resume-from-run-uid <uid>`. Missing or damaged local
 checkpoints and incompatible resume settings fail validation before anything
 is written. Changing or introducing an input pin requires a new run. A fresh
 run refuses a run directory that already holds metrics or checkpoints.
@@ -117,6 +121,9 @@ reconstruction of a pinned run.
 - **Epoch scan.** With `max_tokens_to_train` at 0 the entrypoint counts one
   epoch of supervised targets before training, even when a step or epoch limit
   ends the run earlier.
+- **Failed resume attempts.** A resume that fails before it records its
+  inputs, for example at preflight, still counts as an attempt. The metric
+  reader then marks the run `unverified_input_pins`.
 - **Preemption exit status.** A run stopped by SIGTERM or SIGUSR1 writes a
   checkpoint, records `preempted` in `meta/run.json` and exits with status 0.
   Read the recorded status, not the exit code, before extracting metrics.

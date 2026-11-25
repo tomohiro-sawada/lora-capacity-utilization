@@ -61,7 +61,8 @@ uv run scripts/training/run_train.py \
 
 The [four recipes](config/training/paper/README.md#recipes) each specify one
 seed-0 run with a one-million-supervised-target-token budget. A recipe took
-about 18 to 21 minutes on one NVIDIA A40. The
+about 18 to 21 minutes on one NVIDIA A40 and 25 to 32 minutes on one Quadro
+RTX 6000, with a peak of about 7 GiB of GPU memory. The
 [training guide](scripts/training/README.md) covers preflight, run artifacts and
 local resume.
 
@@ -82,18 +83,19 @@ source yields zero targets, so the retained Aya probe has no measured PPL.
 
 Published Table 5 values are means and sample standard deviations over
 training executions (three for each row, one for λ=1.0). The measured rows are
-single seed-0 executions of the recipes on a pre-release revision of this code.
+single seed-0 executions of the recipes on the release commit `ecbd701`, on
+one Quadro RTX 6000.
 
 | LoRA recipe | Source | eRank | Train PPL | StarCoder PPL | Wiki PPL | GSM8K PPL | WMT cs-en PPL |
 |---|---|---:|---:|---:|---:|---:|---:|
 | Control | Published | 360.537 ± 5.190 | 4.773 ± 0.093 | 5.815 ± 0.811 | 19.601 ± 1.056 | 1.929 ± 0.044 | 15.018 ± 0.802 |
-| | Measured | 369.378 | 4.642 | 4.985 | 19.020 | 1.925 | 13.241 |
+| | Measured | 367.386 | 4.533 | 5.058 | 17.464 | 1.849 | 12.383 |
 | λ=0.01 | Published | 667.960 ± 1.366 | 4.381 ± 0.007 | 4.143 ± 0.006 | 15.290 ± 0.067 | 1.836 ± 0.010 | 10.156 ± 0.034 |
-| | Measured | 667.154 | 4.391 | 4.180 | 15.257 | 1.831 | 10.197 |
+| | Measured | 668.836 | 4.380 | 4.189 | 15.268 | 1.831 | 10.314 |
 | λ=0.1 | Published | 887.772 ± 0.333 | 4.525 ± 0.016 | 4.098 ± 0.007 | 14.648 ± 0.046 | 1.832 ± 0.008 | 9.517 ± 0.172 |
-| | Measured | 887.806 | 4.510 | 4.121 | 14.712 | 1.827 | 9.655 |
+| | Measured | 888.344 | 4.507 | 4.106 | 14.724 | 1.819 | 9.398 |
 | λ=1.0 | Published | 895.515 | 4.688 | 4.003 | 14.085 | 1.800 | 8.909 |
-| | Measured | 895.520 | 4.685 | 4.023 | 14.168 | 1.801 | 8.879 |
+| | Measured | 895.503 | 4.684 | 4.027 | 14.168 | 1.797 | 8.834 |
 
 Each penalized run has higher eRank and lower StarCoder, Wiki, GSM8K and WMT
 PPL than the control. The single runs are close to the published rows and do

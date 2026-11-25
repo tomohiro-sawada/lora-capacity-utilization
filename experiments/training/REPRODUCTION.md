@@ -74,11 +74,57 @@ models the effect depends on the recipe and probe.
 ## Measurements with this code
 
 Every execution of the recipes made while preparing the release is listed
-here. All ran on one NVIDIA A40.
+here.
+
+### Executions on the release commit
+
+**2026-11-25, one seed-0 execution per recipe**, on commit
+`ecbd7015ce10ea5efdcada5c214161c160086ff7` with a clean working tree, on one
+Quadro RTX 6000 (24 GiB). The runs used the input revisions in the
+[recipe guide](../../config/training/paper/README.md) and the two reference
+files produced by the export command in the
+[data guide](../../scripts/data/README.md). Every run ended at optimizer step
+1557 with 999,761 logged supervised targets, matched the expected coverage and
+skipped no non-finite loss. Frozen weights were BF16 and LoRA parameters FP32.
+The Aya Hausa probe had zero targets and is unavailable. Each run took 25 to
+32 minutes. GPU memory, sampled every five seconds, peaked at about 7 GiB. No
+run was resumed.
+
+| LoRA recipe | eRank | Train PPL | StarCoder PPL | Wiki PPL | GSM8K PPL | WMT cs-en PPL |
+|---|---:|---:|---:|---:|---:|---:|
+| Control | 367.386 | 4.533 | 5.058 | 17.464 | 1.849 | 12.383 |
+| λ=0.01 | 668.836 | 4.380 | 4.189 | 15.268 | 1.831 | 10.314 |
+| λ=0.1 | 888.344 | 4.507 | 4.106 | 14.724 | 1.819 | 9.398 |
+| λ=1.0 | 895.503 | 4.684 | 4.027 | 14.168 | 1.797 | 8.834 |
+
+Within this set, each penalized run has higher eRank and lower StarCoder,
+Wiki, GSM8K and WMT PPL than the control. Train PPL is lower than the control
+at λ=0.01 and λ=0.1 and higher at λ=1.0.
+
+These single runs are close to the published rows without equalling their
+means. The control is two to three published standard deviations below the
+published mean on Train, Wiki and WMT PPL. Penalized StarCoder PPL exceeds the
+published mean by more than the published standard deviation at λ=0.01 and
+λ=0.1, and WMT PPL at λ=0.01 exceeds it by more than four. The endpoints also
+differ from the 2026-11-24 executions below, which used the same inputs on a
+different GPU model and an earlier revision; the control differs most. One run
+per recipe gives no estimate of run-to-run variation, so these differences are
+reported without an explanation.
+
+**2026-11-25, one interrupted control execution**, on commit
+`7d562572c4dc9540b76ec3ce3239ffb35717e4d2`, which follows the release commit,
+on the same GPU. The process was killed without warning after step 600 and
+the run was resumed from its step-500 checkpoint. A first resume attempt
+stopped at the probe preflight because it was started from a directory without
+the reference files; the second completed. Steps 501 to 600 were trained and
+logged twice with identical training loss, and all six endpoints are identical
+to those of the uninterrupted control above. The metric reader marks this run
+`unverified_input_pins`, because the failed attempt recorded no inputs.
 
 ### Executions on pre-release revisions
 
-These revisions are not contained in this repository.
+These revisions are not contained in this repository. All ran on one NVIDIA
+A40.
 
 **2026-11-24, one seed-0 execution per recipe.** The runs used the input revisions in
 the [recipe guide](../../config/training/paper/README.md) and the two
