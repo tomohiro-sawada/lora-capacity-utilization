@@ -1,8 +1,6 @@
 # Tests
 
 Use Python 3.13 and the locked `uv` environment from the repository root.
-On a shared cluster, run the tests in a compute allocation, not on a login
-node.
 
 ## Focused checks
 
